@@ -5,6 +5,19 @@ import logging
 import time
 
 import torch
+
+# ---- 昇腾 NPU 适配 ----
+# 装了 torch_npu 时自动生效。transfer_to_npu 会把 torch.cuda.* 全量映射到 torch.npu.*，
+# 这样下面 train.py:25、utils.py:75、models/mimo_audio.py:45 里硬编码的 cuda 调用不用改。
+# 用 except Exception 而非 ImportError：CANN 环境不全时 import torch_npu 常抛
+# OSError/RuntimeError（找不到 .so），那种情况应当回退到 GPU 而不是直接崩。
+try:
+    import torch_npu  # noqa: F401
+    from torch_npu.contrib import transfer_to_npu  # noqa: F401
+    IS_NPU = True
+except Exception:
+    IS_NPU = False
+
 import transformers
 from transformers import AutoTokenizer, PreTrainedTokenizerFast
 from torchaudio.transforms import MelSpectrogram

@@ -234,12 +234,18 @@ class AudioDataSet(Dataset):
                     )
                     current_input_length = self.get_input_ids(input_segments).size(-1)
                     labels_with_loss_segments[-1].append(current_input_length)
+                    # NOTE: 上游原始代码这里是 list.append(seg_a, seg_b) —— list.append 只接受
+                    # 一个参数，thinking=True 分支必然抛 TypeError。而 thinking 的另外两个分支
+                    # (False/None) 都不读 Chain-of-thought，即上游的 CoT 训练路径从未跑通过。
+                    # 拆成两次 append 修复。
                     input_segments.append(
                         InputSegment(
                             text=item['Chain-of-thought'],
                             speech_zeroemb_idx=self.speech_zeroemb_idx,
                             text_zeroemb_idx=self.model.args.empty_idx,
-                        ),
+                        )
+                    )
+                    input_segments.append(
                         InputSegment(
                             text="</think>\n",
                             speech_zeroemb_idx=self.speech_zeroemb_idx,

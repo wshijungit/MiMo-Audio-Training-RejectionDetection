@@ -76,6 +76,14 @@ def safe_save_model_for_hf_trainer(trainer: transformers.Trainer,
         trainer.save_model(output_dir)
         return
 
+    # FSDP 全参微调：trainer.save_model() 是唯一 FSDP 感知的保存路径——它经 accelerate
+    # 汇聚 FULL_STATE_DICT，再 unwrap 出 PreTrainedModel 调 save_pretrained（会写 config.json）。
+    # 直接 trainer.model.state_dict() 在 FSDP 包装下拿到的可能是分片权重，且 _save 落到
+    # torch.save 分支时不写 config，导致 from_pretrained 加载不了。
+    if getattr(trainer, "is_fsdp_enabled", False):
+        trainer.save_model(output_dir)
+        return
+
     state_dict = trainer.model.state_dict()
     if trainer.args.should_save:
         cpu_state_dict = {

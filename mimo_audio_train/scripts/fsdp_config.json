@@ -1,0 +1,11 @@
+{
+  "_comment": "只有下面这些 key 会被 transformers 4.49 读取。sharding_strategy / offload_params 由命令行 --fsdp 的取值决定（full_shard / offload），state_dict_type 走 accelerate 默认的 FULL_STATE_DICT——写在这里不生效，故不列出。",
+  "_comment_use_orig_params": "必须为 true。trainer.py 按参数名给 input_local_transformer / local_transformer 单独设 lr，FSDP 扁平化成 FlatParameter 后名字会丢失，那套分组 lr 会静默失效。",
+  "fsdp_transformer_layer_cls_to_wrap": ["Qwen2DecoderLayer"],
+  "fsdp_backward_prefetch": "backward_pre",
+  "fsdp_forward_prefetch": false,
+  "fsdp_sync_module_states": true,
+  "fsdp_cpu_ram_efficient_loading": false,
+  "fsdp_use_orig_params": true,
+  "fsdp_activation_checkpointing": false
+}
