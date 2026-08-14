@@ -81,11 +81,17 @@ except Exception:      # 不能用 ImportError：CANN 不全时会抛 OSError/Ru
     IS_NPU = False
 ```
 
-这一段覆盖了仓库里 4 处硬编码 CUDA（`train.py:36`、`utils.py`、
-`models/mimo_audio.py:45`、`generate.py:12`），那几个文件一行未改。
+位于 `train.py:14-19`。它覆盖了**同一进程内**后续所有硬编码 CUDA 调用——
+`train.py:38` 的 `torch.cuda.device_count()`、`utils.py` 的 `torch.cuda.synchronize()`、
+`models/mimo_audio.py:45` 的 `torch.cuda.is_available()`。
 没装 `torch_npu` 时自动跳过，CUDA 环境行为不变。
 
 **位置不能挪**：必须在 `import transformers` 和 `torch.cuda.device_count()` 之前。
+
+⚠️ **`generate.py` 不在覆盖范围内**——它是独立入口，不 import `train.py`，
+所以那边的 `transfer_to_npu` 根本不会执行。已在 `generate.py` 顶部**单独加了一份
+相同的 shim**，并把硬编码的 `device = "cuda"` 改成按可用性探测。
+以后再新增独立入口脚本，记得照做。
 
 ### 2.3 `utils.py` —— FSDP 保存路径
 
@@ -176,7 +182,17 @@ FSDP 默认把参数扁平化成 `FlatParameter`，名字全丢 —— 那套分
 
 配置里带 `_comment` 前缀的字段是说明，transformers 解析时会忽略未知 key（已核实）。
 
-### 3.3 `scripts/train_multiGPU_torchrun.sh`
+### 3.3 两个训练启动脚本，别用错
+
+| 脚本 | 适用 |
+|---|---|
+| `scripts/run_v2_cot_tts_npu.sh` | **ModelArts 昇腾作业**（集群一律用这个）。按作业约定写：`MA_VJ_NAME` 分支、`VC_WORKER_HOSTS`、不自设设备可见性（交给调度） |
+| `scripts/train_multiGPU_torchrun.sh` | **裸机**。自设 `ASCEND_RT_VISIBLE_DEVICES`/`CUDA_VISIBLE_DEVICES`，单机多卡 |
+
+在作业环境里用裸机那份会出问题：它自设设备可见性会和 ModelArts 调度打架。
+环境细节见 `ENV_SURVEY.md`。
+
+### 3.4 `scripts/train_multiGPU_torchrun.sh`（裸机）
 
 ```bash
 DEVICES=0,1,2,3,4,5,6,7 bash train_multiGPU_torchrun.sh   # 8 卡全参 FSDP
@@ -259,6 +275,17 @@ final = (text×100 + ch0×12 + … + ch7×1) / 136
 模型会优先学会写 CoT，音频跟随是次要目标。如果跑出来是
 **「CoT 写得挺像，但腔调不跟随」**，第一个该调的是 `--speech_loss_weights`
 的首位（比如降到 20），**而不是先怀疑方法不行**。
+
+---
+
+## 4.5 运行环境硬门槛
+
+**Python ≥ 3.10。** `models/src_mimo_audio/modeling_mimo_audio.py` 有 31 处 PEP 604
+写法（`Cache | None`、`int | None`…），py3.9 **import 即 TypeError**。集群现役的
+`PyTorch-2.1.0/py3.9` 环境（服务 MindSpeed 的那套）**不能用**，必须新建。
+
+同时 `transformers >= 4.41`（4.40 没有 `--eval_strategy`，且 fsdp_config 的 JSON bool
+会触发 `os.environ` 赋值 TypeError）。启动脚本里已内置这两项预检。
 
 ---
 
