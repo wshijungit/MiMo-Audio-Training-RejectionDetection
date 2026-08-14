@@ -95,6 +95,16 @@ LR=${LR:-2e-5}
 # 若出现「CoT 学得像但腔调不跟随」，优先调低首位。
 SPEECH_LOSS_WEIGHTS=${SPEECH_LOSS_WEIGHTS:-"100-12-8-6-4-2-2-1-1"}
 GRAD_CKPT=${GRAD_CKPT:-True}
+# tensorboard 不是 requirements.txt 的依赖，新建环境里常常没有，而 HF Trainer 在
+# --report_to tensorboard 且包缺失时是直接 RuntimeError 退出（不是降级）。这里自动探测。
+if [ -z "$REPORT_TO" ]; then
+    if python3 -c "import tensorboard" 2>/dev/null || python3 -c "import tensorboardX" 2>/dev/null; then
+        REPORT_TO=tensorboard
+    else
+        REPORT_TO=none
+        echo "  提示: 未安装 tensorboard，--report_to 降级为 none"
+    fi
+fi
 # 必须为 0：AudioDataSet.__getitem__ 内部会把 mel 送到 cuda/npu 上跑 tokenizer encoder
 # （speech_dataset.py:80-95）。DataLoader 默认 fork，子进程里再初始化设备上下文会直接
 # RuntimeError；改 spawn 也不行——dataset 持有 7B 模型对象，pickle 会爆。
@@ -162,7 +172,7 @@ torchrun \
     --bf16 True \
     --gradient_checkpointing $GRAD_CKPT \
     --dataloader_num_workers $NUM_WORKERS \
-    --report_to tensorboard \
+    --report_to $REPORT_TO \
     --logging_first_step True \
     --log_level info \
     --disable_tqdm False \

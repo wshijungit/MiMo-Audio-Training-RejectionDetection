@@ -289,6 +289,40 @@ final = (text×100 + ch0×12 + … + ch7×1) / 136
 
 ---
 
+## 4.6 冒烟测试结论（2026-08-14，已在真实模型上跑通）
+
+在 8×H200 开发机上用**真实权重** + 40 条合成音频跑通了整条链，
+**上游那条从未跑通的 CoT 训练路径现已验证可用**。
+
+| 验证项 | 结果 |
+|---|---|
+| 单卡全参微调（无 FSDP） | ✅ 8018.59M 参数 100% 可训练，loss 3.49 → 1.28 |
+| 多卡 FSDP FULL_SHARD | ✅ loss 3.69 → 1.19 |
+| **CoT 落在 loss 区间** | ✅ 见下，用真实 tokenizer 解码确认 |
+| checkpoint 可加载 | ✅ config.json + 4 分片 + index；719 个参数名与原模型**完全一致**，无 `_fsdp_wrapped_module` 残留，形状全对 |
+| 语音生成头确实在训 | ✅ `local_transformer_lm_heads.0` / `speech_embeddings.0` 权重都有更新 |
+
+用真实 tokenizer 解码出的 loss 边界（**这是 V2 最关键的一条**）：
+
+```
+被 mask：  <|im_start|>user\n请将这段文字转换为语音: 导航到公司<|im_end|>\n
+          <|im_start|>assistant\n<think>\n
+计入 loss：[证据] 用户发出明确的导航请求；指令简短清晰，为对车机发令。
+          [理由] 用户明确发出导航指令，应予响应。
+          [拒识结果] 识别</think>\n<|sostm|>导航到公司<|eot|><|eostm|><|im_end|>\n
+```
+
+mask 精确卡在 `<think>\n` 之后，CoT 全部进 loss——设计与实现对上了。
+
+复现用的开发环境：`/mnt/data1/swx/uv_env/mimo_audio`（py3.12.11 / torch 2.6.0+cu124 /
+transformers 4.49.0）；模型 `/mnt/nas_ssd/twx1300997/git/ssd_model/`。
+
+> 注意：`tensorboard` 不在 `requirements.txt` 里，而 HF Trainer 在
+> `--report_to tensorboard` 且包缺失时是**直接 RuntimeError 退出**（不是降级）。
+> 启动脚本已加自动探测，缺失时降级为 `none`。集群新建环境时会踩同样的坑。
+
+---
+
 ## 5. 已知限制
 
 1. **采样率**：tokenizer 是 24kHz，数据是 16kHz。`resample_audio_if_needed` 会自动
